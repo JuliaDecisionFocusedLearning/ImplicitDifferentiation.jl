@@ -111,50 +111,43 @@ function test_implicit_call(scen::Scenario)
     end
 end
 
-tag(::AbstractArray{<:ForwardDiff.Dual{T}}) where {T} = T
-
 function test_implicit_duals(scen::Scenario; type_stability::Bool)
     implicit = ImplicitFunction(
         NonDifferentiable(scen.solver), scen.conditions; scen.implicit_kwargs...
     )
     prep = prepare_implicit(ForwardMode(), implicit, scen.x_prep, scen.args_prep...)
-
-    dx = similar(scen.x)
-    rand!(dx)
-    x_and_dx = ForwardDiff.Dual.(scen.x, dx)
-
     y_true, z_true = scen.solver(scen.x, scen.args...)
-    dy_true = DI.pushforward(
-        first ∘ scen.solver,
-        AutoForwardDiff(),
-        scen.x,
-        (dx,),
-        map(DI.Constant, scen.args)...,
-    )[1]
 
     return @testset "Duals" begin
-        @testset "Prepared" begin
-            y_and_dy, z = implicit(prep, x_and_dx, scen.args...)
-            T = tag(y_and_dy)
-            y = ForwardDiff.value.(y_and_dy)
-            dy = ForwardDiff.extract_derivative.(T, y_and_dy)
-            @test y ≈ y_true
-            @test dy ≈ dy_true
-            @test z == z_true
-            if type_stability
-                @inferred implicit(prep, x_and_dx, scen.args...)
-            end
-        end
-        @testset "Unrepared" begin
-            y_and_dy, z = implicit(x_and_dx, scen.args...)
-            T = tag(y_and_dy)
-            y = ForwardDiff.value.(y_and_dy)
-            dy = ForwardDiff.extract_derivative.(T, y_and_dy)
-            @test y ≈ y_true
-            @test dy ≈ dy_true
-            @test z == z_true
-            if type_stability
-                @inferred implicit(x_and_dx, scen.args...)
+        # several partials exercise the batched pushforward of B
+        @testset "$N partials" for N in (1, 3)
+            dxs = ntuple(_ -> rand!(similar(scen.x)), N)
+            x_and_dx = ForwardDiff.Dual.(scen.x, dxs...)
+            dys_true = DI.pushforward(
+                first ∘ scen.solver,
+                AutoForwardDiff(),
+                scen.x,
+                dxs,
+                map(DI.Constant, scen.args)...,
+            )
+            @testset "$(isnothing(p) ? "Unprepared" : "Prepared")" for p in (prep, nothing)
+                y_and_dy, z = if isnothing(p)
+                    implicit(x_and_dx, scen.args...)
+                else
+                    implicit(p, x_and_dx, scen.args...)
+                end
+                @test ForwardDiff.value.(y_and_dy) ≈ y_true
+                for k in 1:N
+                    @test ForwardDiff.partials.(y_and_dy, k) ≈ dys_true[k]
+                end
+                @test z == z_true
+                if type_stability
+                    if isnothing(p)
+                        @inferred implicit(x_and_dx, scen.args...)
+                    else
+                        @inferred implicit(p, x_and_dx, scen.args...)
+                    end
+                end
             end
         end
     end
