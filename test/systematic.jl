@@ -104,3 +104,62 @@ end;
         )
     end
 end;
+
+@testitem "Mooncake unsupported calls" setup = [TestUtils] begin
+    using ADTypes, ComponentArrays, Mooncake, StaticArrays, .TestUtils
+    using ImplicitDifferentiation: prepare_implicit
+    import DifferentiationInterface as DI
+    x = float.(1:4)
+    implicit = ImplicitFunction(
+        (x, a) -> (sqrt.(x .* a), nothing), (x, y, z, a) -> y .^ 2 .- x .* a
+    )
+    implicit_svector = ImplicitFunction(
+        x -> (SVector{4}(sqrt.(x)), nothing), (x, y, z) -> y .^ 2 .- x
+    )
+    prep = prepare_implicit(ADTypes.ForwardOrReverseMode(), implicit, x, 2.0)
+    # each of these calls would otherwise differentiate through the solver or fail obscurely
+    unsupported = [
+        "SubArray x" => (x -> first(implicit(view(x, 1:2), 2.0))),
+        "ComponentVector x" => (x -> first(implicit(ComponentVector(; a=x), 2.0))),
+        "prepared call" => (x -> first(implicit(prep, x, 2.0))),
+        "SVector y" => (x -> collect(first(implicit_svector(x)))),
+    ]
+    @testset "$name - $backend" for (name, f) in unsupported,
+        backend in [AutoMooncakeForward(; config=nothing), AutoMooncake(; config=nothing)]
+
+        @test_throws "Mooncake rules for `ImplicitFunction`" DI.jacobian(f, backend, x)
+    end
+end;
+
+@testitem "Mooncake outer config" setup = [TestUtils] begin
+    using ADTypes, Mooncake, .TestUtils
+    import DifferentiationInterface as DI
+    x = float.(1:3)
+    implicit = ImplicitFunction(x -> (sqrt.(x), nothing), (x, y, z) -> y .^ 2 .- x)
+    jac_x = DI.jacobian(x -> sqrt.(x), AutoForwardDiff(), x)
+    configs = [
+        Mooncake.Config(; debug_mode=true), Mooncake.Config(; friendly_tangents=true)
+    ]
+    @testset "$config" for config in configs
+        for backend in [AutoMooncakeForward(; config), AutoMooncake(; config)]
+            @test DI.jacobian(x -> first(implicit(x)), backend, x) ≈ jac_x
+        end
+    end
+end;
+
+@testitem "Mooncake constant arguments" setup = [TestUtils] begin
+    using ADTypes, Mooncake, .TestUtils
+    import DifferentiationInterface as DI
+    x = float.(1:3)
+    implicit = ImplicitFunction(
+        (x, a) -> (sqrt.(x .* a), nothing), (x, y, z, a) -> y .^ 2 .- x .* a
+    )
+    # positional arguments beyond `x` are treated as constant (see the FAQ)
+    @testset "$backend" for backend in [
+        AutoMooncakeForward(; config=nothing), AutoMooncake(; config=nothing)
+    ]
+        @test iszero(DI.derivative(a -> first(implicit(x, a)), backend, 2.0))
+        @test DI.jacobian(x -> first(implicit(x, 2.0)), backend, x) ≈
+            DI.jacobian(x -> sqrt.(2x), AutoForwardDiff(), x)
+    end
+end;

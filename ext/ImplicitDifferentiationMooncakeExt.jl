@@ -28,6 +28,43 @@ const REVERSE_BACKEND = AutoMooncake(; config=nothing)
 # Only `x` is differentiated: the `ImplicitFunction` and `args` are constant.
 @is_primitive DefaultCtx Tuple{<:ImplicitFunction,<:Array{<:Base.IEEEFloat},Vararg}
 
+# Calls that the rules below do not support are primitives too, so that they throw an error
+# instead of letting Mooncake silently differentiate through the solver.
+@is_primitive DefaultCtx Tuple{<:ImplicitFunction,<:AbstractArray{<:Base.IEEEFloat},Vararg}
+@is_primitive DefaultCtx Tuple{
+    <:ImplicitFunction,
+    <:ImplicitFunctionPreparation,
+    <:AbstractArray{<:Base.IEEEFloat},
+    Vararg,
+}
+
+function throw_unsupported_input(x, args...)
+    throw(
+        ArgumentError(
+            "The Mooncake rules for `ImplicitFunction` only support the unprepared call `implicit(x, args...)` with `x::Array{<:Base.IEEEFloat}`, got argument types $(map(typeof, (x, args...)))",
+        ),
+    )
+end
+
+function check_output(y)
+    if !(y isa Array{<:Base.IEEEFloat})
+        throw(
+            ArgumentError(
+                "The Mooncake rules for `ImplicitFunction` require the solver output `y` to be an `Array{<:Base.IEEEFloat}`, got `$(typeof(y))`",
+            ),
+        )
+    end
+    return nothing
+end
+
+function Mooncake.frule!!(::Dual{<:ImplicitFunction}, x::Dual, args::Vararg{Dual})
+    return throw_unsupported_input(primal(x), map(primal, args)...)
+end
+
+function Mooncake.rrule!!(::CoDual{<:ImplicitFunction}, x::CoDual, args::Vararg{CoDual})
+    return throw_unsupported_input(primal(x), map(primal, args)...)
+end
+
 ## Forward mode
 
 function Mooncake.frule!!(
@@ -40,6 +77,7 @@ function Mooncake.frule!!(
     x0 = primal(x)
     args0 = map(primal, args)
     y, z = implicit(x0, args0...)
+    check_output(y)
     c = conditions(x0, y, z, args0...)
     prep = ImplicitFunctionPreparation(eltype(x0))
     A = build_A(implicit, prep, x0, y, z, c, args0...; suggested_backend=FORWARD_BACKEND)
@@ -83,6 +121,7 @@ function Mooncake.rrule!!(
     x0 = primal(x)
     args0 = map(primal, args)
     y, z = implicit(x0, args0...)
+    check_output(y)
     c = conditions(x0, y, z, args0...)
     prep = ImplicitFunctionPreparation(eltype(x0))
     Aᵀ = build_Aᵀ(implicit, prep, x0, y, z, c, args0...; suggested_backend=REVERSE_BACKEND)
