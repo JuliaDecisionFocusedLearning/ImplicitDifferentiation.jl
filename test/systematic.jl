@@ -65,6 +65,7 @@ end;
 
 @testitem "ComponentVector" setup = [TestUtils] begin
     using ADTypes, ComponentArrays, .TestUtils
+    using .TestUtils: enzyme_backends
     x = ComponentVector(; a=float.(1:3), b=float.(4:6))
     scen = Scenario(;
         solver=default_solver,
@@ -74,8 +75,8 @@ end;
     )
     scen2 = add_arg_mult(scen)
     # the Mooncake rules take `Array` inputs only
-    test_implicit(scen, [AutoForwardDiff(), AutoZygote()])
-    test_implicit(scen2, [AutoForwardDiff(), AutoZygote()])
+    test_implicit(scen, [AutoForwardDiff(), AutoZygote(), enzyme_backends...])
+    test_implicit(scen2, [AutoForwardDiff(), AutoZygote(), enzyme_backends...])
 end;
 
 @testitem "Mooncake scalar byproduct" setup = [TestUtils] begin
