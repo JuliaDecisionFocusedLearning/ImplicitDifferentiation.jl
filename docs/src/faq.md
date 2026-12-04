@@ -8,7 +8,12 @@ To differentiate through an `ImplicitFunction`, the following backends are suppo
 | :--------------------------------------------------------------------- | :----------- | :----------- |
 | [ForwardDiff.jl](https://github.com/JuliaDiff/ForwardDiff.jl)          | yes          | -            |
 | [ChainRules.jl](https://github.com/JuliaDiff/ChainRules.jl)-compatible | no           | yes          |
+| [Mooncake.jl](https://github.com/chalk-lab/Mooncake.jl)                | yes          | yes          |
 | [Enzyme.jl](https://github.com/EnzymeAD/Enzyme.jl)                     | yes          | yes          |
+
+The Mooncake.jl rules only support the unprepared call `implicit(x, args...)`, and they require both `x` and `y` to be `Array`s of floating-point numbers.
+Other calls throw an error instead of differentiating through the solver.
+Unless `backends` is specified, the conditions are differentiated with `AutoMooncakeForward(; config=nothing)` or `AutoMooncake(; config=nothing)`: the configuration of the outer Mooncake backend is not passed on.
 
 By default, the conditions are differentiated using the same "outer" backend that is trying to differentiate the `ImplicitFunction`.
 However, this can be switched to any other "inner" backend compatible with [DifferentiationInterface.jl](https://github.com/gdalle/DifferentiationInterface.jl) (i.e. a subtype of `ADTypes.AbstractADType`).
