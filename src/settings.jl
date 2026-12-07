@@ -88,7 +88,8 @@ Defaults to calling [`ImplicitDifferentiation.solve`](@ref) on each right-hand s
 Overloading it allows block solvers to treat all right-hand sides at once, as [`DirectLinearSolver`](@ref) does.
 Note that `A` can only be applied to one array at a time: block application of the operator is not yet supported.
 """
-function solve_batch(linear_solver, A, Aᵀ, bs::NTuple{N}, x0s::NTuple{N}) where {N}
+function solve_batch(linear_solver, A, Aᵀ, bs, x0s)
+    # arguments are left untyped so that methods specialized on the solver type take precedence
     return map((b, x0) -> solve(linear_solver, A, Aᵀ, b, x0), bs, x0s)
 end
 
