@@ -48,6 +48,11 @@
         @test build_Aᵀ(implicit, prep, x, y, z, c; suggested_backend) isa GenericMatrix
         @test build_B(implicit, prep, x, y, z, c; suggested_backend) isa JVP
         @test build_Bᵀ(implicit, prep, x, y, z, c; suggested_backend) isa VJP
+        B3 = build_B(implicit, prep, x, y, z, c; suggested_backend, batchsize=Val(3))
+        @test B3 isa JVP
+        B1 = build_B(implicit, prep, x, y, z, c; suggested_backend)
+        dxs = ntuple(_ -> rand(5), 3)
+        @test all(map(≈, B3(dxs), map(B1, dxs)))
     end
 
     @testset "ReverseMode" begin

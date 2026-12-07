@@ -21,7 +21,7 @@ function (implicit::ImplicitFunction)(
 
     suggested_backend = AutoForwardDiff()
     A = build_A(implicit, prep, x, y, z, c, args...; suggested_backend)
-    B = build_B(implicit, prep, x, y, z, c, args...; suggested_backend)
+    B = build_B(implicit, prep, x, y, z, c, args...; suggested_backend, batchsize=Val(N))
     Aᵀ = if linear_solver isa IterativeLeastSquaresSolver
         build_Aᵀ(implicit, prep, x, y, z, c, args...; suggested_backend)
     else
@@ -29,7 +29,7 @@ function (implicit::ImplicitFunction)(
     end
 
     dX = ntuple(k -> partials.(x_and_dx, k), Val(N))
-    dC = map(B, dX)
+    dC = B(dX)  # single batched pushforward
     dY = map(dC) do dₖc
         return linear_solver(A, Aᵀ, -dₖc, y0)
     end

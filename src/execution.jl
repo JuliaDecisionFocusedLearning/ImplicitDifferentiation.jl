@@ -20,6 +20,12 @@ function (po::JVP)(v)
     return only(res)
 end
 
+# batched version: one pushforward for several tangents
+function (po::JVP)(vs::Tuple)
+    (; f, backend, input, contexts, prep) = po
+    return pushforward(f, prep, backend, input, vs, contexts...)
+end
+
 function (po::VJP)(v)
     (; f, backend, input, contexts, prep) = po
     res = pullback(f, prep, backend, input, (v,), contexts...)
@@ -153,18 +159,21 @@ function build_B(
     c,
     args...;
     suggested_backend::AbstractADType,
+    batchsize::Val=Val(1),
 )
     (; conditions, backends) = implicit
     (; prep_B) = prep
     actual_backend = isnothing(backends) ? suggested_backend : backends.x
     contexts = (Constant(y), Constant(z), map(Constant, args)...)
-    if isnothing(prep_B)
+    tx = ntuple(_ -> zero(x), batchsize)
+    # `prep_B` is prepared for a single tangent, it cannot be reused for a larger batch
+    if isnothing(prep_B) || length(tx) != 1
         prep_B_same = prepare_pushforward_same_point(
-            conditions, actual_backend, x, (zero(x),), contexts...; strict=implicit.strict
+            conditions, actual_backend, x, tx, contexts...; strict=implicit.strict
         )
     else
         prep_B_same = prepare_pushforward_same_point(
-            conditions, prep_B, actual_backend, x, (zero(x),), contexts...
+            conditions, prep_B, actual_backend, x, tx, contexts...
         )
     end
     B = JVP(conditions, prep_B_same, actual_backend, x, contexts)
