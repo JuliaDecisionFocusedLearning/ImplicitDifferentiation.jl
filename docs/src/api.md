@@ -21,10 +21,24 @@ ImplicitFunction
 ```@docs
 MatrixRepresentation
 OperatorRepresentation
+```
+
+### Linear solvers
+
+```@docs
 AbstractSolver
 IterativeLinearSolver
 IterativeLeastSquaresSolver
 DirectLinearSolver
+```
+
+### Linear solver interface
+
+```@docs
+ImplicitDifferentiation.solve
+ImplicitDifferentiation.needs_adjoint
+ImplicitDifferentiation.prepare_operator
+ImplicitDifferentiation.solve_batch
 ```
 
 ## Internals

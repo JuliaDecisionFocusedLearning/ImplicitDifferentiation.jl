@@ -7,10 +7,11 @@ using ImplicitDifferentiation:
     ImplicitDifferentiation,
     ImplicitFunction,
     ImplicitFunctionPreparation,
-    IterativeLeastSquaresSolver,
     build_A,
     build_Aᵀ,
     build_Bᵀ,
+    needs_adjoint,
+    solve,
     suggested_forward_backend,
     suggested_reverse_backend
 
@@ -30,7 +31,7 @@ end
 
 function (pb::ImplicitPullback{Nargs})((dy, dz)) where {Nargs}
     (; Aᵀ, Bᵀ, A, linear_solver, c0, project_x) = pb
-    dc = linear_solver(Aᵀ, A, -unthunk(dy), c0)
+    dc = solve(linear_solver, Aᵀ, A, -unthunk(dy), c0)
     dx = Bᵀ(dc)
     df = NoTangent()
     dargs = ntuple(unimplemented_tangent, Val(Nargs))
@@ -50,7 +51,7 @@ function ChainRulesCore.rrule(
     prep = ImplicitFunctionPreparation(eltype(x))
     Aᵀ = build_Aᵀ(implicit, prep, x, y, z, c, args...; suggested_backend=reverse_backend)
     Bᵀ = build_Bᵀ(implicit, prep, x, y, z, c, args...; suggested_backend=reverse_backend)
-    if linear_solver isa IterativeLeastSquaresSolver
+    if needs_adjoint(linear_solver)
         A = build_A(implicit, prep, x, y, z, c, args...; suggested_backend=forward_backend)
     else
         A = nothing

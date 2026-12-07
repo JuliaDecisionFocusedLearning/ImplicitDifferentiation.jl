@@ -5,10 +5,11 @@ using ForwardDiff: Dual, Partials, partials, value
 using ImplicitDifferentiation:
     ImplicitFunction,
     ImplicitFunctionPreparation,
-    IterativeLeastSquaresSolver,
     build_A,
     build_Aᵀ,
-    build_B
+    build_B,
+    needs_adjoint,
+    solve
 
 function (implicit::ImplicitFunction)(
     prep::ImplicitFunctionPreparation{R}, x_and_dx::AbstractArray{Dual{T,R,N}}, args...
@@ -22,7 +23,7 @@ function (implicit::ImplicitFunction)(
     suggested_backend = AutoForwardDiff()
     A = build_A(implicit, prep, x, y, z, c, args...; suggested_backend)
     B = build_B(implicit, prep, x, y, z, c, args...; suggested_backend, batchsize=Val(N))
-    Aᵀ = if linear_solver isa IterativeLeastSquaresSolver
+    Aᵀ = if needs_adjoint(linear_solver)
         build_Aᵀ(implicit, prep, x, y, z, c, args...; suggested_backend)
     else
         nothing
@@ -31,7 +32,7 @@ function (implicit::ImplicitFunction)(
     dX = ntuple(k -> partials.(x_and_dx, k), Val(N))
     dC = B(dX)  # single batched pushforward
     dY = map(dC) do dₖc
-        return linear_solver(A, Aᵀ, -dₖc, y0)
+        return solve(linear_solver, A, Aᵀ, -dₖc, y0)
     end
     y_and_dy = map(y, LinearIndices(y)) do yi, i
         return Dual{T}(yi, Partials(ntuple(k -> dY[k][i], Val(N))))

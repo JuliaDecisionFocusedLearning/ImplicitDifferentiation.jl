@@ -16,11 +16,12 @@ using EnzymeCore.EnzymeRules: EnzymeRules, FwdConfig, RevConfig, overwritten, st
 using ImplicitDifferentiation:
     ImplicitFunction,
     ImplicitFunctionPreparation,
-    IterativeLeastSquaresSolver,
     build_A,
     build_Aᵀ,
     build_B,
-    build_Bᵀ
+    build_Bᵀ,
+    needs_adjoint,
+    solve
 
 const AnyDuplicated = Union{
     Duplicated,BatchDuplicated,DuplicatedNoNeed,BatchDuplicatedNoNeed
@@ -119,13 +120,13 @@ function forward_shadows(
     prep = ImplicitFunctionPreparation(eltype(x.val))
     A = build_A(implicit, prep, x.val, y, z, c, args...; suggested_backend=forward_backend)
     B = build_B(implicit, prep, x.val, y, z, c, args...; suggested_backend=forward_backend)
-    Aᵀ = if linear_solver isa IterativeLeastSquaresSolver
+    Aᵀ = if needs_adjoint(linear_solver)
         build_Aᵀ(implicit, prep, x.val, y, z, c, args...; suggested_backend=reverse_backend)
     else
         nothing
     end
     return map(tangents(x)) do dₖx
-        dₖy = shadow_like(y, linear_solver(A, Aᵀ, -B(dₖx), y0))
+        dₖy = shadow_like(y, solve(linear_solver, A, Aᵀ, -B(dₖx), y0))
         return (dₖy, make_zero(z))
     end
 end
@@ -209,12 +210,12 @@ function build_pullback(config, implicit, x, y, z, args)
     prep = ImplicitFunctionPreparation(eltype(x))
     Aᵀ = build_Aᵀ(implicit, prep, x, y, z, c, args...; suggested_backend=reverse_backend)
     Bᵀ = build_Bᵀ(implicit, prep, x, y, z, c, args...; suggested_backend=reverse_backend)
-    A = if linear_solver isa IterativeLeastSquaresSolver
+    A = if needs_adjoint(linear_solver)
         build_A(implicit, prep, x, y, z, c, args...; suggested_backend=forward_backend)
     else
         nothing
     end
-    return dy -> Bᵀ(linear_solver(Aᵀ, A, -dy, c0))
+    return dy -> Bᵀ(solve(linear_solver, Aᵀ, A, -dy, c0))
 end
 
 function EnzymeRules.reverse(
