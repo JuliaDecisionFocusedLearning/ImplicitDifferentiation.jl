@@ -111,22 +111,32 @@ function forward_shadows(
 end
 
 function forward_shadows(
-    config::FwdConfig{<:Any,true}, implicit, x::AnyDuplicated, y, z, args
-)
+    config::FwdConfig{<:Any,true,W}, implicit, x::AnyDuplicated, y, z, args
+) where {W}
     (; conditions, linear_solver) = implicit
     c = conditions(x.val, y, z, args...)
     y0 = zero(y)
     forward_backend, reverse_backend = inner_backends(config)
     prep = ImplicitFunctionPreparation(eltype(x.val))
     A = build_A(implicit, prep, x.val, y, z, c, args...; suggested_backend=forward_backend)
-    B = build_B(implicit, prep, x.val, y, z, c, args...; suggested_backend=forward_backend)
+    B = build_B(
+        implicit,
+        prep,
+        x.val,
+        y,
+        z,
+        c,
+        args...;
+        suggested_backend=forward_backend,
+        batchsize=Val(W),
+    )
     Aᵀ = if needs_adjoint(linear_solver)
         build_Aᵀ(implicit, prep, x.val, y, z, c, args...; suggested_backend=reverse_backend)
     else
         nothing
     end
-    dX = tangents(x)
-    dY = solve_batch(linear_solver, A, Aᵀ, map(dₖx -> -B(dₖx), dX), map(Returns(y0), dX))
+    dC = B(tangents(x))  # single batched pushforward
+    dY = solve_batch(linear_solver, A, Aᵀ, map(-, dC), map(Returns(y0), dC))
     return map(dY) do dₖy
         return (shadow_like(y, dₖy), make_zero(z))
     end
