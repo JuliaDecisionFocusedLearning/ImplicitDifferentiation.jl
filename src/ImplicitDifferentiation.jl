@@ -34,4 +34,8 @@ export AbstractSolver,
     IterativeLinearSolver, IterativeLeastSquaresSolver, DirectLinearSolver
 export ImplicitFunction
 
+@static if VERSION >= v"1.11"
+    eval(Meta.parse("public solve, solve_batch, needs_adjoint, prepare_operator"))
+end
+
 end

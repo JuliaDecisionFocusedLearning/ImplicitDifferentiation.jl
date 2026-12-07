@@ -16,11 +16,12 @@ using EnzymeCore.EnzymeRules: EnzymeRules, FwdConfig, RevConfig, overwritten, st
 using ImplicitDifferentiation:
     ImplicitFunction,
     ImplicitFunctionPreparation,
-    IterativeLeastSquaresSolver,
     build_A,
     build_Aᵀ,
     build_B,
-    build_Bᵀ
+    build_Bᵀ,
+    needs_adjoint,
+    solve_batch
 
 const AnyDuplicated = Union{
     Duplicated,BatchDuplicated,DuplicatedNoNeed,BatchDuplicatedNoNeed
@@ -129,15 +130,15 @@ function forward_shadows(
         suggested_backend=forward_backend,
         batchsize=Val(W),
     )
-    Aᵀ = if linear_solver isa IterativeLeastSquaresSolver
+    Aᵀ = if needs_adjoint(linear_solver)
         build_Aᵀ(implicit, prep, x.val, y, z, c, args...; suggested_backend=reverse_backend)
     else
         nothing
     end
     dC = B(tangents(x))  # single batched pushforward
-    return map(dC) do dₖc
-        dₖy = shadow_like(y, linear_solver(A, Aᵀ, -dₖc, y0))
-        return (dₖy, make_zero(z))
+    dY = solve_batch(linear_solver, A, Aᵀ, map(-, dC), map(Returns(y0), dC))
+    return map(dY) do dₖy
+        return (shadow_like(y, dₖy), make_zero(z))
     end
 end
 
@@ -220,12 +221,16 @@ function build_pullback(config, implicit, x, y, z, args)
     prep = ImplicitFunctionPreparation(eltype(x))
     Aᵀ = build_Aᵀ(implicit, prep, x, y, z, c, args...; suggested_backend=reverse_backend)
     Bᵀ = build_Bᵀ(implicit, prep, x, y, z, c, args...; suggested_backend=reverse_backend)
-    A = if linear_solver isa IterativeLeastSquaresSolver
+    A = if needs_adjoint(linear_solver)
         build_A(implicit, prep, x, y, z, c, args...; suggested_backend=forward_backend)
     else
         nothing
     end
-    return dy -> Bᵀ(linear_solver(Aᵀ, A, -dy, c0))
+    # pullback for a tuple of output cotangents
+    return function (dY::Tuple)
+        dC = solve_batch(linear_solver, Aᵀ, A, map(-, dY), map(Returns(c0), dY))
+        return map(Bᵀ, dC)
+    end
 end
 
 function EnzymeRules.reverse(
@@ -240,8 +245,9 @@ function EnzymeRules.reverse(
         (; pullback, shadows) = tape
         # the byproduct `z` is treated as a constant, so its shadow `dₖz` is ignored
         # (unlike ChainRules, Enzyme has no way to mark it as not implemented)
-        foreach(tangents(x), shadows) do dₖx, (dₖy, _)
-            dₖx .+= pullback(dₖy)
+        dY = map(first, shadows)
+        foreach(tangents(x), pullback(dY), dY) do dₖx, dₖx_contrib, dₖy
+            dₖx .+= dₖx_contrib
             # the output shadow has been consumed, reset it to zero
             fill!(dₖy, zero(eltype(dₖy)))
             return nothing

@@ -34,14 +34,14 @@ This requires solving a linear system `A * J = -B` where `A = ∂₂c`, `B = ∂
 ## Keyword arguments
 
 - `representation`: defines how the partial Jacobian `A` of the conditions with respect to the output is represented. It can be either [`MatrixRepresentation`](@ref) or [`OperatorRepresentation`](@ref).
-- `linear_solver`: specifies how the linear system `A * J = -B` will be solved in the implicit function theorem. It must be a subtype of [`AbstractSolver`](@ref).
+- `linear_solver`: specifies how the linear system `A * J = -B` will be solved in the implicit function theorem. It can be any object implementing [`ImplicitDifferentiation.solve`](@ref). The built-in options are [`IterativeLinearSolver`](@ref) (the default), [`IterativeLeastSquaresSolver`](@ref) or [`DirectLinearSolver`](@ref), but you can also define your own custom solver.
 - `backends::AbstractADType`: specifies how the `conditions` will be differentiated with respect to `x` and `y`. It can be either, `nothing`, which means that the external autodiff system will be used, or a named tuple `(; x=AutoSomething(), y=AutoSomethingElse())` of backend objects from [ADTypes.jl](https://github.com/SciML/ADTypes.jl).
 - `strict::Val`: specifies whether preparation inside [DifferentiationInterface.jl](https://github.com/JuliaDiff/DifferentiationInterface.jl) should enforce a strict match between the primal variables and the provided tangents.
 """
 struct ImplicitFunction{
     F,
     C,
-    L<:AbstractSolver,
+    L,
     R<:AbstractRepresentation,
     B<:Union{
         Nothing,  #
