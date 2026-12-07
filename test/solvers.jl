@@ -85,6 +85,7 @@ end;
 
 @testitem "Batched solves" begin
     import ImplicitDifferentiation as ID
+    using ComponentArrays: ComponentVector
     using ForwardDiff: ForwardDiff
 
     # counts the number of batched solves
@@ -127,4 +128,10 @@ end;
     xs = ID.solve_batch(DirectLinearSolver(), A, nothing, bs, map(zero, bs))
     @test xs isa NTuple{3,Vector{Float64}}
     @test all(xs .≈ map(b -> A \ b, bs))
+
+    # solutions have the same type as the initial guesses
+    x0s = ntuple(_ -> ComponentVector(; a=0.0, b=0.0), 3)
+    xs_cv = ID.solve_batch(DirectLinearSolver(), A, nothing, bs, x0s)
+    @test xs_cv isa NTuple{3,typeof(first(x0s))}
+    @test all(xs_cv .≈ map(b -> A \ b, bs))
 end;

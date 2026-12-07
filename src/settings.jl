@@ -147,7 +147,8 @@ function solve_batch(
 ) where {N}
     # one solve with a matrix right-hand side reuses the factorization for all columns
     X = A \ hcat(bs...)
-    return ntuple(k -> X[:, k], Val(N))
+    # each solution has the same type as its initial guess, which lives in the solution space
+    return ntuple(k -> copyto!(similar(x0s[k]), view(X, :, k)), Val(N))
 end
 
 abstract type AbstractIterativeSolver <: AbstractSolver end

@@ -140,30 +140,7 @@ Optionally, a solver can implement:
 
 With [`OperatorRepresentation`](@ref), `A` is a callable acting on arrays shaped like the output `y`, which is not an `AbstractMatrix`.
 Many solver packages expect an operator supporting `LinearAlgebra.mul!` on vectors instead: [LinearMaps.jl](https://github.com/JuliaLinearAlgebra/LinearMaps.jl) can wrap `A` into such an operator, combined with `vec` and `reshape`.
-Here is a least-squares solver based on `Krylov.lsmr`:
-
-```julia
-using Krylov: lsmr
-using LinearMaps: LinearMap
-import ImplicitDifferentiation
-
-struct LSMRSolver end
-
-ImplicitDifferentiation.needs_adjoint(::LSMRSolver) = true
-
-function ImplicitDifferentiation.solve(::LSMRSolver, A, Aᵀ, b, x0)
-    op = LinearMap{eltype(b)}(
-        v -> vec(A(reshape(v, size(x0)))),  # A acts on arrays shaped like x0
-        w -> vec(Aᵀ(reshape(w, size(b)))),  # Aᵀ acts on arrays shaped like b
-        length(b),
-        length(x0),
-    )
-    x, stats = lsmr(op, vec(b))
-    return reshape(x, size(x0))
-end
-
-implicit = ImplicitFunction(forward, conditions; linear_solver=LSMRSolver())
-```
+See the [Custom solvers](@ref) example for a least-squares solver based on `Krylov.lsmr`.
 
 The following packages provide linear solvers that can be wrapped in a similar way:
 
