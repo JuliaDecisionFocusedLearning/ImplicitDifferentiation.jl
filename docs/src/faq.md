@@ -115,11 +115,11 @@ using Memoize
 
 ### Linear solver selection
 
-Differentiating your implicit function requires to solve a linear system. By default, an iterative solver (see [`IterativeLinearSolver`](@ref)) combined with a matrix-free representation of the jacobian (see [`OperatorRepresentation`](@ref)) is used. You can change the linear solver using the `linear_solver` keyword argument of the `ImplicitFunction` constructor, choosing between:
+Differentiating your implicit function requires solving a linear system. By default, an iterative solver (see [`IterativeLinearSolver`](@ref)) combined with a matrix-free representation of the Jacobian (see [`OperatorRepresentation`](@ref)) is used. You can change the linear solver using the `linear_solver` keyword argument of the `ImplicitFunction` constructor, choosing between:
 
-- [`IterativeLinearSolver`](@ref);
-- [`IterativeLeastSquaresSolver`](@ref);
-- [`DirectLinearSolver`](@ref).
+- [`IterativeLinearSolver`](@ref), based on `KrylovKit.linsolve`;
+- [`IterativeLeastSquaresSolver`](@ref), based on `KrylovKit.lssolve`;
+- [`DirectLinearSolver`](@ref), based on `LinearAlgebra.factorize`.
 
 Keyword arguments can be passed to the constructors of `IterativeLinearSolver` and `IterativeLeastSquaresSolver`, they will be forwarded to the solver that is currently being used.
 
@@ -127,3 +127,46 @@ Keyword arguments can be passed to the constructors of `IterativeLinearSolver` a
     The specific choice of solver is not part of the public API, and may thus change without a breaking release. If you rely on keyword arguments, please freeze the exact version of ImplicitDifferentiation in your `Project.toml`.
 
 Note that for the `DirectLinearSolver`, you must switch to a [`MatrixRepresentation`](@ref) using the `representation` argument : `ImplicitFunction(forward, conditions; linear_solver = DirectLinearSolver(), representation = MatrixRepresentation())`.
+
+### Custom linear solvers
+
+Any object can be used as a `linear_solver`, as long as it implements [`ImplicitDifferentiation.solve`](@ref).
+No subtyping is required, and a plain function `(A, Aᵀ, b, x0) -> x` also works.
+Optionally, a solver can implement:
+
+- [`ImplicitDifferentiation.needs_adjoint`](@ref) to receive the transpose `Aᵀ`, which least-squares solvers usually require;
+- [`ImplicitDifferentiation.prepare_operator`](@ref) to preprocess `A` once before the solves, for instance by factorizing it;
+- [`ImplicitDifferentiation.solve_batch`](@ref) to solve for several right-hand sides at once, for instance with a block Krylov method.
+
+With [`OperatorRepresentation`](@ref), `A` is a callable acting on arrays shaped like the output `y`, which is not an `AbstractMatrix`.
+Many solver packages expect an operator supporting `LinearAlgebra.mul!` on vectors instead: [LinearMaps.jl](https://github.com/JuliaLinearAlgebra/LinearMaps.jl) can wrap `A` into such an operator, combined with `vec` and `reshape`.
+Here is a least-squares solver based on `Krylov.lsmr`:
+
+```julia
+using Krylov: lsmr
+using LinearMaps: LinearMap
+import ImplicitDifferentiation
+
+struct LSMRSolver end
+
+ImplicitDifferentiation.needs_adjoint(::LSMRSolver) = true
+
+function ImplicitDifferentiation.solve(::LSMRSolver, A, Aᵀ, b, x0)
+    op = LinearMap{eltype(b)}(
+        v -> vec(A(reshape(v, size(x0)))),  # A acts on arrays shaped like x0
+        w -> vec(Aᵀ(reshape(w, size(b)))),  # Aᵀ acts on arrays shaped like b
+        length(b),
+        length(x0),
+    )
+    x, stats = lsmr(op, vec(b))
+    return reshape(x, size(x0))
+end
+
+implicit = ImplicitFunction(forward, conditions; linear_solver=LSMRSolver())
+```
+
+The following packages provide linear solvers that can be wrapped in a similar way:
+
+- [LinearSolve.jl](https://github.com/SciML/LinearSolve.jl): a common interface to many direct and iterative solvers, whose caching mechanism can be exploited inside [`ImplicitDifferentiation.prepare_operator`](@ref).
+- [Krylov.jl](https://github.com/JuliaSmoothOptimizers/Krylov.jl): Krylov methods for square systems (`gmres`, `bicgstab`), least-squares problems (`lsmr`, `lsqr`) and multiple right-hand sides (`block_gmres`).
+- [IterativeSolvers.jl](https://github.com/JuliaLinearAlgebra/IterativeSolvers.jl): classic iterative methods (`gmres`, `bicgstabl`, `lsmr`).
