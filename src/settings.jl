@@ -83,8 +83,9 @@ prepare_operator(linear_solver, A) = A
 
 Return an `NTuple{N}` of solutions to the linear systems `A * xᵢ = bᵢ`, one for each right-hand side `bᵢ` in the tuple `bs`.
 
+It is called when several tangents are propagated at once, for instance the partials of a ForwardDiff.jl chunk or the batched shadows of Enzyme.jl.
 Defaults to calling [`ImplicitDifferentiation.solve`](@ref) on each right-hand side.
-Overloading it allows block solvers to treat all right-hand sides at once.
+Overloading it allows block solvers to treat all right-hand sides at once, as [`DirectLinearSolver`](@ref) does.
 Note that `A` can only be applied to one array at a time: block application of the operator is not yet supported.
 """
 function solve_batch(linear_solver, A, Aᵀ, bs::NTuple{N}, x0s::NTuple{N}) where {N}
@@ -134,6 +135,18 @@ function solve(
     x0::AbstractVector,
 )
     return A \ b
+end
+
+function solve_batch(
+    ::DirectLinearSolver,
+    A::Union{AbstractMatrix,Factorization},
+    _Aᵀ,
+    bs::NTuple{N,AbstractVector},
+    x0s::NTuple{N,AbstractVector},
+) where {N}
+    # one solve with a matrix right-hand side reuses the factorization for all columns
+    X = A \ hcat(bs...)
+    return ntuple(k -> X[:, k], Val(N))
 end
 
 abstract type AbstractIterativeSolver <: AbstractSolver end

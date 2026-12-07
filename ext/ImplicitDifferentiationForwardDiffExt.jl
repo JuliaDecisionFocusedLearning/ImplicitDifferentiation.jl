@@ -9,7 +9,7 @@ using ImplicitDifferentiation:
     build_Aᵀ,
     build_B,
     needs_adjoint,
-    solve
+    solve_batch
 
 function (implicit::ImplicitFunction)(
     prep::ImplicitFunctionPreparation{R}, x_and_dx::AbstractArray{Dual{T,R,N}}, args...
@@ -31,9 +31,7 @@ function (implicit::ImplicitFunction)(
 
     dX = ntuple(k -> partials.(x_and_dx, k), Val(N))
     dC = B(dX)  # single batched pushforward
-    dY = map(dC) do dₖc
-        return solve(linear_solver, A, Aᵀ, -dₖc, y0)
-    end
+    dY = solve_batch(linear_solver, A, Aᵀ, map(-, dC), ntuple(Returns(y0), Val(N)))
     y_and_dy = map(y, LinearIndices(y)) do yi, i
         return Dual{T}(yi, Partials(ntuple(k -> dY[k][i], Val(N))))
     end

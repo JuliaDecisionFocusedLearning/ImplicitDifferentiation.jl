@@ -21,7 +21,7 @@ using ImplicitDifferentiation:
     build_B,
     build_Bᵀ,
     needs_adjoint,
-    solve
+    solve_batch
 
 const AnyDuplicated = Union{
     Duplicated,BatchDuplicated,DuplicatedNoNeed,BatchDuplicatedNoNeed
@@ -125,9 +125,10 @@ function forward_shadows(
     else
         nothing
     end
-    return map(tangents(x)) do dₖx
-        dₖy = shadow_like(y, solve(linear_solver, A, Aᵀ, -B(dₖx), y0))
-        return (dₖy, make_zero(z))
+    dX = tangents(x)
+    dY = solve_batch(linear_solver, A, Aᵀ, map(dₖx -> -B(dₖx), dX), map(Returns(y0), dX))
+    return map(dY) do dₖy
+        return (shadow_like(y, dₖy), make_zero(z))
     end
 end
 
@@ -215,7 +216,11 @@ function build_pullback(config, implicit, x, y, z, args)
     else
         nothing
     end
-    return dy -> Bᵀ(solve(linear_solver, Aᵀ, A, -dy, c0))
+    # pullback for a tuple of output cotangents
+    return function (dY::Tuple)
+        dC = solve_batch(linear_solver, Aᵀ, A, map(-, dY), map(Returns(c0), dY))
+        return map(Bᵀ, dC)
+    end
 end
 
 function EnzymeRules.reverse(
@@ -230,8 +235,9 @@ function EnzymeRules.reverse(
         (; pullback, shadows) = tape
         # the byproduct `z` is treated as a constant, so its shadow `dₖz` is ignored
         # (unlike ChainRules, Enzyme has no way to mark it as not implemented)
-        foreach(tangents(x), shadows) do dₖx, (dₖy, _)
-            dₖx .+= pullback(dₖy)
+        dY = map(first, shadows)
+        foreach(tangents(x), pullback(dY), dY) do dₖx, dₖx_contrib, dₖy
+            dₖx .+= dₖx_contrib
             # the output shadow has been consumed, reset it to zero
             fill!(dₖy, zero(eltype(dₖy)))
             return nothing

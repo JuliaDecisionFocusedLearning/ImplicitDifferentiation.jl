@@ -82,3 +82,49 @@ end;
     )
     @test_throws ArgumentError ForwardDiff.jacobian(first ∘ implicit, [1.0, 2.0])
 end;
+
+@testitem "Batched solves" begin
+    import ImplicitDifferentiation as ID
+    using ForwardDiff: ForwardDiff
+
+    # counts the number of batched solves
+    struct CountingSolver
+        nb_batches::Base.RefValue{Int}
+    end
+
+    ID.solve(::CountingSolver, A, Aᵀ, b, x0) = A \ b
+
+    function ID.solve_batch(s::CountingSolver, A, Aᵀ, bs, x0s)
+        s.nb_batches[] += 1
+        return map(b -> A \ b, bs)
+    end
+
+    x = float.(1:4)
+    J_true = ForwardDiff.jacobian(x -> sqrt.(x), x)
+    for linear_solver in [CountingSolver(Ref(0)), DirectLinearSolver()]
+        implicit = ImplicitFunction(
+            x -> (sqrt.(x), nothing),
+            (x, y, z) -> y .^ 2 .- x;
+            linear_solver,
+            representation=MatrixRepresentation(),
+        )
+        f = first ∘ implicit
+        for chunksize in (1, 2, 4)
+            cfg = ForwardDiff.JacobianConfig(f, x, ForwardDiff.Chunk{chunksize}())
+            if linear_solver isa CountingSolver
+                linear_solver.nb_batches[] = 0
+            end
+            @test ForwardDiff.jacobian(f, x, cfg) ≈ J_true
+            if linear_solver isa CountingSolver
+                # one batched solve per chunk
+                @test linear_solver.nb_batches[] == length(x) ÷ chunksize
+            end
+        end
+    end
+
+    A = [2.0 1.0; 1.0 3.0]
+    bs = ([1.0, 2.0], [3.0, 4.0], [5.0, 6.0])
+    xs = ID.solve_batch(DirectLinearSolver(), A, nothing, bs, map(zero, bs))
+    @test xs isa NTuple{3,Vector{Float64}}
+    @test all(xs .≈ map(b -> A \ b, bs))
+end;
